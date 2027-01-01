@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "babycoder/v1",
+  "title": "BabyCoder V1 dataset rows",
+  "description": "Schéma des lignes JSONL exportées (CPT, SFT, RL, validation, test). Version 1.0. Compatibilité : les ajouts de champs optionnels gardent la version majeure ; tout retrait ou changement de type l'incrémente.",
+  "$defs": {
+    "value": {"description": "Valeur encodée (data/values.py) : JSON natif, ou {\"$tuple\"|\"$set\"|\"$dict\": [...]}"},
+    "test": {
+      "type": "object",
+      "required": ["args", "expected"],
+      "additionalProperties": false,
+      "properties": {
+        "args": {"type": "array"},
+        "kwargs": {"type": "object"},
+        "expected": {"$ref": "#/$defs/value"}
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["source", "source_id", "revision", "license", "contamination"],
+      "additionalProperties": false,
+      "properties": {
+        "source": {"type": "string", "minLength": 1},
+        "source_id": {"type": "string", "minLength": 1},
+        "revision": {"type": ["string", "null"]},
+        "license": {"type": ["string", "null"]},
+        "contamination": {"enum": ["élevée", "moyenne", "n/a"]}
+      }
+    },
+    "common": {
+      "type": "object",
+      "required": ["id", "schema_version", "split", "family", "topic", "concepts", "difficulty", "task_type", "provenance"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^(cpt|sft|rl|val|test)-[0-9a-f]{12}$"},
+        "schema_version": {"const": "1.0"},
+        "split": {"enum": ["train", "validation", "test"]},
+        "family": {"type": "string", "minLength": 1},
+        "topic": {"type": "string", "minLength": 1},
+        "concepts": {"type": "array", "items": {"type": "string"}},
+        "difficulty": {"type": "integer", "minimum": 0, "maximum": 8},
+        "task_type": {"enum": ["raw_code", "lesson", "nl_replay", "generate_function", "predict_output", "complete_code", "debug_code"]},
+        "provenance": {"$ref": "#/$defs/provenance"}
+      }
+    },
+    "cpt": {
+      "allOf": [{"$ref": "#/$defs/common"}],
+      "required": ["text"],
+      "properties": {
+        "task_type": {"enum": ["raw_code", "lesson", "nl_replay"]},
+        "text": {"type": "string", "minLength": 1}
+      }
+    },
+    "task": {
+      "description": "Tâche SFT / validation / test. `response` est la réponse de référence (label caché à l'évaluation).",
+      "allOf": [{"$ref": "#/$defs/common"}],
+      "required": ["instruction"],
+      "properties": {
+        "task_type": {"enum": ["generate_function", "predict_output", "complete_code", "debug_code"]},
+        "instruction": {"type": "string", "minLength": 1},
+        "response": {"type": "string", "minLength": 1},
+        "entry_point": {"type": "string", "minLength": 1},
+        "tests": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/test"}},
+        "program": {"type": "string"},
+        "context": {"type": "string"},
+        "placeholder": {"type": "string"},
+        "buggy_code": {"type": "string"}
+      },
+      "if": {"properties": {"task_type": {"const": "predict_output"}}},
+      "then": {"required": ["program"]},
+      "else": {"required": ["entry_point", "tests"]}
+    },
+    "sft": {"allOf": [{"$ref": "#/$defs/task"}], "required": ["response"], "properties": {"split": {"const": "train"}}},
+    "eval": {"allOf": [{"$ref": "#/$defs/task"}], "required": ["response"], "properties": {"split": {"enum": ["validation", "test"]}}},
+    "rl": {
+      "allOf": [{"$ref": "#/$defs/task"}],
+      "not": {"required": ["response"]},
+      "properties": {"split": {"const": "train"}, "task_type": {"enum": ["generate_function", "complete_code", "debug_code"]}}
+    }
+  }
+}

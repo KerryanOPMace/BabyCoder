@@ -1,0 +1,12 @@
+# Pipeline de données
+datasets
+huggingface_hub
+pyarrow
+pyyaml
+jsonschema
+python-dotenv
+pytest
+
+# Entraînement (PyTorch ROCm installé séparément, voir BabyCoder.md §3)
+transformers
+accelerate

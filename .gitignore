@@ -1,3 +1,8 @@
 .env
 BabyCoder.md
 
+.venv/
+datasets/*
+!datasets/README.md
+__pycache__/
+.pytest_cache/
