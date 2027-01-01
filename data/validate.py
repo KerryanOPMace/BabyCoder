@@ -1,12 +1,12 @@
-"""Validation des exports BabyCoder (BabyCoder.md §4.6–4.7).
+"""Validation of the BabyCoder exports (BabyCoder.md §4.6–4.7).
 
     python -m data.validate --input datasets/v1
 
-Contrôles : schéma JSON, unicité des IDs, hashes du manifeste, périmètre
-BabyPython du code de référence, exécution des références (génération,
-complétion réinsérée, correction de bug, sortie prédite), bug initial qui
-échoue bien, absence de fuite entre train et validation/test (familles, code,
-problèmes sources). Code de sortie 1 si un contrôle échoue.
+Checks: JSON schema, ID uniqueness, manifest hashes, BabyPython scope of the
+reference code, execution of the references (generation, reinserted
+completion, bug fix, predicted output), initial bug that actually fails, no
+leakage between train and validation/test (families, code, source problems).
+Exit code 1 if any check fails.
 """
 from __future__ import annotations
 
@@ -51,9 +51,9 @@ def empty_strings(obj, path="") -> list[str]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Valide les exports BabyCoder.")
+    ap = argparse.ArgumentParser(description="Validate the BabyCoder exports.")
     ap.add_argument("--input", default="datasets/v1")
-    ap.add_argument("--no-exec", action="store_true", help="sauter les contrôles par exécution")
+    ap.add_argument("--no-exec", action="store_true", help="skip execution-based checks")
     args = ap.parse_args()
     root = Path(args.input)
     manifest = json.loads((root / "manifest.json").read_text("utf-8"))
@@ -73,9 +73,9 @@ def main() -> None:
         data[name] = list(read_jsonl(path))
         if len(data[name]) != info["rows"]:
             fail(f"{name}:row_count", info["path"])
-    print("Lignes :", {k: len(v) for k, v in data.items()})
+    print("Rows:", {k: len(v) for k, v in data.items()})
 
-    # schéma, IDs, champs vides
+    # schema, IDs, empty fields
     ids = Counter()
     for name, rows in data.items():
         if name == "rl_reference":
@@ -92,7 +92,7 @@ def main() -> None:
         if n > 1:
             fail("duplicate_id", i)
 
-    # fuites : familles et problèmes sources
+    # leakage: families and source problems
     eval_rows = data["validation"] + data["test"]
     train_rows = data["cpt"] + data["sft"] + data["rl"]
     src = lambda r: (r["provenance"]["source"], r["provenance"]["source_id"])  # noqa: E731
@@ -113,7 +113,7 @@ def main() -> None:
     if {src(r) for r in data["validation"]} & {src(r) for r in data["test"]}:
         fail("leak:validation_test", "-")
 
-    # périmètre + exécution
+    # scope + execution
     jobs, meta = [], []
     for name in ("sft", "rl", "validation", "test"):
         for r in data[name]:
@@ -148,7 +148,7 @@ def main() -> None:
                 jobs.append({"code": r["buggy_code"], "entry": r["entry_point"], "calls": calls})
                 meta.append((name, r, "buggy", None))
     if jobs:
-        print(f"Exécution de {len(jobs)} contrôles...")
+        print(f"Running {len(jobs)} checks...")
         with Pool(hashseed=0, timeout=scope.catalog()["limits"]["timeout_seconds"]) as pool:
             results = list(pool.map(jobs))
         for (name, r, kind, ref), res in zip(meta, results):
@@ -163,11 +163,11 @@ def main() -> None:
                     fail(f"{name}:bug_not_detected", r["id"])
 
     if errors:
-        print("ÉCHECS :")
+        print("FAILURES:")
         for k, n in sorted(errors.items()):
-            print(f"  {k}: {n} (ex. {examples[k]})")
+            print(f"  {k}: {n} (e.g. {examples[k]})")
         sys.exit(1)
-    print("OK : toutes les vérifications passent.")
+    print("OK: all checks pass.")
 
 
 if __name__ == "__main__":

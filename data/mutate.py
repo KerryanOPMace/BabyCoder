@@ -1,9 +1,9 @@
-"""Mutants et masquage de lignes (BabyCoder.md §4.6).
+"""Mutants and line masking (BabyCoder.md §4.6).
 
-- mutants(code, rng, k) : k variantes du code avec une seule modification
-  (opérateur, comparaison, constante, `not`, and/or). Servent à mesurer la
-  robustesse des tests (mutation score) et à créer les tâches de debugging.
-- maskable_lines(code) : lignes simples candidates pour les tâches de complétion.
+- mutants(code, rng, k): k variants of the code with a single change
+  (operator, comparison, constant, `not`, and/or). Used to measure test
+  robustness (mutation score) and to build debugging tasks.
+- maskable_lines(code): simple lines that are candidates for completion tasks.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ CMP_SWAP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt,
 
 
 def _sites(tree: ast.AST) -> list[tuple[str, int]]:
-    """Liste (type, index du nœud dans ast.walk) des mutations possibles."""
+    """List of possible mutations as (kind, node index in ast.walk)."""
     sites = []
     for i, n in enumerate(ast.walk(tree)):
         if isinstance(n, ast.BinOp) and type(n.op) in BINOP_SWAP:
@@ -91,8 +91,8 @@ SIMPLE = (ast.Assign, ast.AugAssign, ast.Return, ast.Expr)
 
 
 def maskable_lines(code: str) -> list[int]:
-    """Numéros de lignes (0-based) d'instructions simples sur une seule ligne
-    situées dans le corps d'une fonction."""
+    """Line numbers (0-based) of simple single-line statements
+    inside a function body."""
     tree = ast.parse(code)
     lines = []
     for fn in (n for n in tree.body if isinstance(n, ast.FunctionDef)):
@@ -105,8 +105,8 @@ def maskable_lines(code: str) -> list[int]:
 
 
 def mask(code: str, line: int, placeholder: str) -> tuple[str, str, str]:
-    """(code avec la ligne remplacée par le placeholder, ligne retirée sans
-    indentation, code avec la ligne remplacée par `pass`)."""
+    """(code with the line replaced by the placeholder, removed line without
+    indentation, code with the line replaced by `pass`)."""
     rows = code.split("\n")
     target = rows[line]
     indent = target[: len(target) - len(target.lstrip())]

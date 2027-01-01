@@ -1,18 +1,18 @@
-"""Pipeline de construction des datasets BabyCoder V1 (BabyCoder.md §4.5).
+"""Build pipeline for the BabyCoder V1 datasets (BabyCoder.md §4.5).
 
     python -m data.generate --config configs/data_v1.yaml --seed 42 --output datasets/v1
 
-Étapes (les étapes 1 et 3 sont mises en cache dans interim_dir ; --force les refait) :
-  1. import   : sources brutes -> problèmes canoniques, filtrés par périmètre,
-                référence exécutée contre les tests d'origine, tests réécrits
-                en {args, kwargs, expected} avec valeurs calculées par exécution
-  2. dedup    : déduplication (AST normalisé, énoncé) et regroupement en
-                clusters de quasi-doublons (AST, nom de fonction, énoncé)
-  3. analyse  : mutants (mutation score, bugs pour le debugging), lignes
-                masquables (complétion), sortie standard (prédiction)
-  4. split    : clusters réservés test -> validation -> RL -> train (SFT/CPT),
-                aucun cluster partagé entre deux splits
-  5. export   : CPT, SFT, RL, benchmark (validation + test), manifest, rapport
+Stages (stages 1 and 3 are cached in interim_dir; --force reruns them):
+  1. import   : raw sources -> canonical problems, scope-filtered, reference
+                run against the original tests, tests rewritten as
+                {args, kwargs, expected} with values computed by execution
+  2. dedup    : deduplication (normalized AST, statement) and grouping into
+                near-duplicate clusters (AST, function name, statement)
+  3. analysis : mutants (mutation score, bugs for debugging), maskable
+                lines (completion), standard output (prediction)
+  4. split    : clusters reserved for test -> validation -> RL -> train (SFT/CPT),
+                no cluster shared between two splits
+  5. export   : CPT, SFT, RL, benchmark (validation + test), manifest, report
 """
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def instruction_ok(text: str | None, cfg: dict) -> bool:
 
 
 def prepare(raw: dict, cfg: dict) -> tuple[dict | None, str | None]:
-    """Canonicalise et filtre un problème brut. Renvoie (problème, motif de rejet)."""
+    """Canonicalize and filter a raw problem. Returns (problem, reject reason)."""
     canon = scope.canonicalize(raw["code"] or "")
     if canon is None:
         return None, "parse_or_no_function"
@@ -149,14 +149,14 @@ def _tests_from(results: list[dict], calls: list) -> list[dict]:
 def stage_import(cfg: dict, interim: Path, force: bool) -> Path:
     out = interim / "problems.jsonl"
     if out.exists() and not force:
-        log(f"1. import : cache {out}")
+        log(f"1. import: cache {out}")
         return out
     root = Path(cfg["external_dir"])
     rejects: Counter = Counter()
     per_source: dict = defaultdict(Counter)
     prepared: list[dict] = []
     for src in cfg["sources"]:
-        log(f"1. import : {src}")
+        log(f"1. import: {src}")
         for raw in importers.IMPORTERS[src](root):
             per_source[src]["raw"] += 1
             p, why = prepare(raw, cfg)
@@ -165,20 +165,20 @@ def stage_import(cfg: dict, interim: Path, force: bool) -> Path:
                 continue
             per_source[src]["in_scope"] += 1
             prepared.append(p)
-    log(f"1. import : {len(prepared)} problèmes dans le périmètre, exécution des références")
+    log(f"1. import: {len(prepared)} in-scope problems, running references")
     jobs = [{"code": p["code"], "entry": p["entry_point"], "alias": p["_alias"],
              "asserts": p["_asserts"], "calls": p["_calls"]} for p in prepared]
     timeout = scope.catalog()["limits"]["timeout_seconds"]
     with Pool(hashseed=0, timeout=timeout) as pool:
-        res0 = run_all(pool, jobs, "références")
-    # L'ordre d'itération des sets dépend de PYTHONHASHSEED (et deux graines peuvent coïncider
-    # par hasard) : tous les problèmes testés sont rejoués sous plusieurs graines.
+        res0 = run_all(pool, jobs, "references")
+    # Set iteration order depends on PYTHONHASHSEED (and two seeds may coincide by
+    # chance): every tested problem is replayed under several seeds.
     check_idx = [i for i, p in enumerate(prepared) if p["_calls"] and res0[i]["ok"]]
     reruns = []
     for seed in (1, 2, 3):
         with Pool(hashseed=seed, timeout=timeout) as pool:
             reruns.append(dict(zip(check_idx, run_all(pool, [jobs[i] for i in check_idx],
-                                                      f"références (hash seed {seed})"))))
+                                                      f"references (hash seed {seed})"))))
     kept = []
     for i, (p, r) in enumerate(zip(prepared, res0)):
         src = p["source"]
@@ -189,7 +189,7 @@ def stage_import(cfg: dict, interim: Path, force: bool) -> Path:
             rejects[(src, "reference_fails_original_tests")] += 1
             continue
         results = r["results"]
-        for rr in reruns:  # résultats dépendants de la graine de hachage -> tests écartés
+        for rr in reruns:  # hash-seed-dependent results -> tests discarded
             if i in rr and rr[i]["ok"]:
                 results = [a if (a["ok"] and b["ok"] and a["value"] == b["value"]) else {"ok": False}
                            for a, b in zip(results, rr[i]["results"])]
@@ -207,7 +207,7 @@ def stage_import(cfg: dict, interim: Path, force: bool) -> Path:
     stats = {"per_source": {k: dict(v) for k, v in per_source.items()},
              "rejects": [{"source": s, "reason": w, "count": n} for (s, w), n in sorted(rejects.items())]}
     (interim / "import_stats.json").write_text(json.dumps(stats, indent=2, ensure_ascii=False), "utf-8")
-    log(f"1. import : {len(kept)} problèmes validés -> {out}")
+    log(f"1. import: {len(kept)} validated problems -> {out}")
     return out
 
 
@@ -254,7 +254,7 @@ def stage_dedup(problems: list[dict], cfg: dict) -> tuple[list[dict], dict]:
             dups[p["source"]] += 1
             first = seen_h.get(h)
             if first is not None and p["buggy_code"] and not first["buggy_code"]:
-                first["buggy_code"] = p["buggy_code"]  # HumanEvalPack : bug réel conservé
+                first["buggy_code"] = p["buggy_code"]  # HumanEvalPack: real bug kept
             continue
         seen_h[h] = p
         if i:
@@ -265,22 +265,22 @@ def stage_dedup(problems: list[dict], cfg: dict) -> tuple[list[dict], dict]:
         keys = ["h:" + p["structure_hash"]]
         if (n := norm_name(p["entry_point"])):
             keys.append("n:" + n)
-        # énoncé normalisé complet : un préfixe commun (« you are given a list of integers your
-        # task is to… ») enchaînait des problèmes sans rapport en un cluster géant
+        # full normalized statement: a shared prefix ("you are given a list of integers your
+        # task is to...") used to chain unrelated problems into one giant cluster
         if (i := norm_text(p["instruction"])):
             keys.append("i:" + i)
         for k in keys:
             uf.union("p:" + p["pid"], k)
     for p in kept:
         p["cluster"] = sha(uf.find("p:" + p["pid"]), 10)
-    log(f"2. dedup : {len(kept)} problèmes uniques, {len({p['cluster'] for p in kept})} clusters")
+    log(f"2. dedup: {len(kept)} unique problems, {len({p['cluster'] for p in kept})} clusters")
     return kept, {"duplicates_removed": dict(dups)}
 
 
-# ============================================================ 3. analyse
+# ============================================================ 3. analysis
 
 def render(v) -> str:
-    """Littéral Python déterministe (sets triés)."""
+    """Deterministic Python literal (sorted sets)."""
     if isinstance(v, set):
         return "{" + ", ".join(sorted(render(x) for x in v)) + "}" if v else "set()"
     if isinstance(v, list):
@@ -316,10 +316,10 @@ def killed(result: dict, tests: list[dict]) -> bool:
 
 
 def stage_analyse(problems: list[dict], cfg: dict, interim: Path, seed: int, force: bool) -> None:
-    """Ajoute à chaque problème : predict (programme + stdout), mutants, mask, buggy."""
+    """Adds to each problem: predict (program + stdout), mutants, mask, buggy."""
     cache = interim / "analysis.jsonl"
     if cache.exists() and not force:
-        log(f"3. analyse : cache {cache}")
+        log(f"3. analysis: cache {cache}")
         by_pid = {r["pid"]: r for r in read_jsonl(cache)}
         for p in problems:
             p.update(by_pid.get(p["pid"], {}))
@@ -330,7 +330,7 @@ def stage_analyse(problems: list[dict], cfg: dict, interim: Path, seed: int, for
     for i, p in enumerate(problems):
         if not p["tests"] or p["level"] > 7:
             continue
-        # prédiction : premier test sans set, code court
+        # prediction: first test without a set, short code
         t = next((t for t in p["tests"] if not has_set(t["expected"]) and not has_set(t["args"])), None)
         if t and p["n_lines"] <= f["max_predict_code_lines"] and "set" not in p["concepts"]:
             program = p["code"] + "\n\n" + f"print({call_text(p['entry_point'], t)})"
@@ -352,9 +352,9 @@ def stage_analyse(problems: list[dict], cfg: dict, interim: Path, seed: int, for
         if p["buggy_code"]:
             mut_jobs.append({"code": p["buggy_code"], "entry": p["entry_point"], "calls": calls})
             mut_meta.append((i, "buggy", {"code": p["buggy_code"]}))
-    log(f"3. analyse : {len(pred_jobs)} programmes de prédiction, {len(mut_jobs)} mutants/masques")
+    log(f"3. analysis: {len(pred_jobs)} prediction programs, {len(mut_jobs)} mutants/masks")
     with Pool(hashseed=0, timeout=scope.catalog()["limits"]["timeout_seconds"]) as pool:
-        pred_res = run_all(pool, pred_jobs, "prédiction")
+        pred_res = run_all(pool, pred_jobs, "prediction")
     with Pool(hashseed=0, timeout=f["mutant_timeout_seconds"]) as pool:
         mut_res = run_all(pool, mut_jobs, "mutants")
     ana: dict[int, dict] = defaultdict(dict)
@@ -365,7 +365,7 @@ def stage_analyse(problems: list[dict], cfg: dict, interim: Path, seed: int, for
     for (i, kind, m), r in zip(mut_meta, mut_res):
         a = ana[i]
         k = killed(r, problems[i]["tests"])
-        usable_bug = k and r["ok"]  # faux résultat, sans crash ni timeout : bug réaliste
+        usable_bug = k and r["ok"]  # wrong result, no crash or timeout: realistic bug
         if kind == "mutant":
             a.setdefault("mutants", []).append({"kind": m["kind"], "killed": k,
                                                 "code": m["code"] if usable_bug else None})
@@ -381,7 +381,7 @@ def stage_analyse(problems: list[dict], cfg: dict, interim: Path, seed: int, for
         p.update(a)
         rows.append({"pid": p["pid"], **a})
     write_jsonl(cache, rows)
-    log(f"3. analyse : {len(rows)} problèmes analysés -> {cache}")
+    log(f"3. analysis: {len(rows)} problems analysed -> {cache}")
 
 
 # ============================================================ 4. split
@@ -427,8 +427,8 @@ def stage_split(problems: list[dict], cfg: dict, seed: int) -> dict:
 
     assignment: dict[str, str] = {}
     picked: dict[str, list[dict]] = {"test": [], "validation": [], "rl": []}
-    # Test et validation se partagent les clusters éligibles au prorata de leurs quotas :
-    # si le réservoir d'un niveau est trop petit, les deux sont réduits (pas l'un vidé par l'autre).
+    # Test and validation share the eligible clusters in proportion to their quotas:
+    # if a level's pool is too small, both are reduced (rather than one starving the other).
     q_test, q_val = level_quota(q["test"]["total"], dist), level_quota(q["validation"]["total"], dist)
     eligible = Counter()
     for c in order:
@@ -452,7 +452,7 @@ def stage_split(problems: list[dict], cfg: dict, seed: int) -> dict:
                 assignment[c] = split
                 count[rep["level"]] += 1
                 picked[split].append(rep)
-    # RL : au plus 25 % des clusters restants de chaque niveau, pour préserver SFT/CPT
+    # RL: at most 25% of the remaining clusters of each level, to preserve SFT/CPT
     quota = level_quota(q["rl"]["total"], dist)
     avail = Counter()
     for c in order:
@@ -471,16 +471,16 @@ def stage_split(problems: list[dict], cfg: dict, seed: int) -> dict:
             count[rep["level"]] += 1
             picked["rl"].append(rep)
     train = [p for p in problems if assignment.get(p["cluster"], "train") == "train"]
-    log(f"4. split : test={len(picked['test'])} validation={len(picked['validation'])} "
-        f"rl={len(picked['rl'])} train={len(train)} problèmes")
+    log(f"4. split: test={len(picked['test'])} validation={len(picked['validation'])} "
+        f"rl={len(picked['rl'])} train={len(train)} problems")
     return {"test": picked["test"], "validation": picked["validation"], "rl": picked["rl"], "train": train,
             "assignment": assignment}
 
 
 def assign_task_types(pool: list[dict], total: int, shares: dict, dist: dict, seed: str,
                       reuse: bool) -> tuple[list[tuple[dict, str]], dict]:
-    """Choisit (problème, type de tâche) par niveau et type selon les quotas.
-    reuse=False : chaque problème sert au plus une fois (évaluation, RL)."""
+    """Picks (problem, task type) pairs per level and type according to the quotas.
+    reuse=False: each problem is used at most once (evaluation, RL)."""
     rng = random.Random(seed)
     by_level: dict[int, list[dict]] = defaultdict(list)
     for p in sorted(pool, key=lambda p: p["pid"]):
@@ -490,7 +490,7 @@ def assign_task_types(pool: list[dict], total: int, shares: dict, dist: dict, se
         cands = by_level[lvl][:]
         rng.shuffle(cands)
         used = set()
-        # types les plus contraints d'abord
+        # most constrained types first
         for tt in sorted(shares, key=lambda t: {"debug_code": 0, "complete_code": 1,
                                                   "predict_output": 2, "generate_function": 3}[t]):
             want = round(total * shares[tt] * dist[lvl])
@@ -647,11 +647,11 @@ def distribution(rows: list[dict]) -> dict:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Construit les datasets BabyCoder V1.")
+    ap = argparse.ArgumentParser(description="Build the BabyCoder V1 datasets.")
     ap.add_argument("--config", default="configs/data_v1.yaml")
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--output", default="datasets/v1")
-    ap.add_argument("--force", action="store_true", help="refaire import et analyse (ignorer les caches)")
+    ap.add_argument("--force", action="store_true", help="rerun import and analysis (ignore caches)")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(Path(args.config).read_text("utf-8"))
@@ -698,9 +698,9 @@ def main() -> None:
                        "sha256": file_sha256(paths[name])}
         if name != "rl_reference":
             files[name]["distribution"] = distribution(rows)
-        log(f"5. export : {paths[name]} ({n} lignes)")
+        log(f"5. export: {paths[name]} ({n} rows)")
 
-    # chevauchement SFT/CPT (autorisé, mais mesuré)
+    # SFT/CPT overlap (allowed, but measured)
     cpt_pids = {r["provenance"]["source_id"] for r in exports["cpt"]}
     sft_pids = {r["provenance"]["source_id"] for r in exports["sft"]}
     analysed = [p for p in problems if p.get("mutation_score") is not None]
@@ -726,7 +726,7 @@ def main() -> None:
         "files": files, "shortfalls": shortfalls,
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), "utf-8")
-    log(f"Manifeste : {out / 'manifest.json'}")
+    log(f"Manifest: {out / 'manifest.json'}")
 
 
 if __name__ == "__main__":

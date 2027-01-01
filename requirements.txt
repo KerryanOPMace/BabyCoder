@@ -1,4 +1,4 @@
-# Pipeline de données
+# Data pipeline
 datasets
 huggingface_hub
 pyarrow
@@ -7,6 +7,6 @@ jsonschema
 python-dotenv
 pytest
 
-# Entraînement (PyTorch ROCm installé séparément, voir BabyCoder.md §3)
+# Training (PyTorch ROCm installed separately, see BabyCoder.md §3)
 transformers
 accelerate

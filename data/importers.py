@@ -1,16 +1,16 @@
-"""Conversion des datasets externes bruts (datasets/external) en « problèmes » homogènes.
+"""Conversion of the raw external datasets (datasets/external) into uniform "problems".
 
-Un problème brut (dict) :
+A raw problem (dict):
   source, source_id     provenance
-  instruction           énoncé en anglais (None si la source n'en a pas)
-  code                  solution de référence (code d'origine, non filtré)
-  entry_point           fonction testée (None : déduite des asserts)
-  alias                 autre nom de la fonction dans les tests (p. ex. `candidate`)
-  asserts               asserts d'origine (vérifient la référence)
-  calls                 appels extraits des asserts : [[args, kwargs], ...] encodés
-  explanation           texte explicatif (leçons CPT), sinon None
-  buggy_code            version buggée d'origine (debugging), sinon None
-  contamination         élevée | moyenne (risque que les modèles de base l'aient vu)
+  instruction           problem statement in English (None if the source has none)
+  code                  reference solution (original code, unfiltered)
+  entry_point           function under test (None: inferred from the asserts)
+  alias                 other name of the function in the tests (e.g. `candidate`)
+  asserts               original asserts (they check the reference)
+  calls                 calls extracted from the asserts: [[args, kwargs], ...] encoded
+  explanation           explanatory text (CPT lessons), otherwise None
+  buggy_code            original buggy version (debugging), otherwise None
+  contamination         high | medium (risk that base models have seen it)
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def _jsonl(path: Path):
 
 
 def split_markdown(text: str) -> tuple[list[str], str]:
-    """Blocs de code Python et texte hors code d'une réponse markdown."""
+    """Python code blocks and non-code text of a markdown response."""
     blocks = FENCE.findall(text or "")
     prose = FENCE.sub("", text or "").strip()
     return blocks, prose
@@ -51,8 +51,8 @@ def _literal(node):
 
 
 def extract_asserts(test_src: str, names: set[str]) -> tuple[list[str], list, str | None]:
-    """Asserts de premier niveau (module ou corps de `def check(x)`).
-    Renvoie (sources des asserts, appels [[args, kwargs]], alias éventuel)."""
+    """Top-level asserts (module or body of `def check(x)`).
+    Returns (assert sources, calls [[args, kwargs]], optional alias)."""
     try:
         tree = ast.parse(test_src)
     except (SyntaxError, ValueError, RecursionError):
@@ -86,7 +86,7 @@ def extract_asserts(test_src: str, names: set[str]) -> tuple[list[str], list, st
 
 
 def called_function(asserts: list[str]) -> str | None:
-    """Nom de la fonction la plus appelée dans les asserts."""
+    """Name of the most-called function in the asserts."""
     counts: dict[str, int] = {}
     for a in asserts:
         try:
@@ -102,7 +102,7 @@ def called_function(asserts: list[str]) -> str | None:
 
 def _problem(**kw) -> dict:
     base = dict(instruction=None, code=None, entry_point=None, alias=None, asserts=[], calls=[],
-                explanation=None, buggy_code=None, contamination="moyenne")
+                explanation=None, buggy_code=None, contamination="medium")
     base.update(kw)
     return base
 
@@ -151,7 +151,7 @@ def mbpp(root: Path):
             if (r["test_setup_code"] or "").strip():
                 continue
             p = _problem(source=src, source_id=f"full/{r['task_id']}", instruction=r["text"],
-                         code=r["code"], contamination="élevée")
+                         code=r["code"], contamination="high")
             yield _with_tests(p, "\n".join(r["test_list"]))
 
 
@@ -172,7 +172,7 @@ def humaneval(root: Path):
     for r in _parquet_rows(root / "openai__openai_humaneval/openai_humaneval/test-00000-of-00001.parquet"):
         p = _problem(source=src, source_id=r["task_id"], instruction=_docstring_of(r["prompt"], r["entry_point"]),
                      code=r["prompt"] + r["canonical_solution"], entry_point=r["entry_point"],
-                     contamination="élevée")
+                     contamination="high")
         yield _with_tests(p, r["test"])
 
 
@@ -181,7 +181,7 @@ def humanevalpack(root: Path):
     for r in _parquet_rows(root / "bigcode__humanevalpack/python/test-00000-of-00001.parquet"):
         p = _problem(source=src, source_id=r["task_id"], instruction=" ".join((r["docstring"] or "").split()) or None,
                      code=r["declaration"] + r["canonical_solution"], entry_point=r["entry_point"],
-                     buggy_code=r["declaration"] + r["buggy_solution"], contamination="élevée")
+                     buggy_code=r["declaration"] + r["buggy_solution"], contamination="high")
         yield _with_tests(p, r["test"])
 
 
@@ -245,7 +245,7 @@ IMPORTERS = {
 
 
 def tinystories(root: Path, limit: int | None = None):
-    """Histoires TinyStories (validation), séparées par <|endoftext|>."""
+    """TinyStories stories (validation), separated by <|endoftext|>."""
     text = (root / "roneneldan__TinyStories/TinyStories-valid.txt").read_text("utf-8")
     n = 0
     for i, story in enumerate(text.split("<|endoftext|>")):

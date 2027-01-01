@@ -1,11 +1,11 @@
-"""Téléchargement des datasets externes retenus (BabyCoder.md §4.1, source 1).
+"""Download of the selected external datasets (BabyCoder.md §4.1, source 1).
 
-Usage : python -m data.sources [--output datasets/external] [--only NAME ...]
+Usage: python -m data.sources [--output datasets/external] [--only NAME ...]
 
-Chaque dataset est téléchargé depuis le Hub Hugging Face dans
-<output>/<owner>__<name>/ à une révision figée. Un manifeste
-(<output>/sources_manifest.json) enregistre révision, licence, usage prévu
-et fichiers téléchargés. Aucun filtrage de périmètre n'est fait ici.
+Each dataset is downloaded from the Hugging Face Hub into
+<output>/<owner>__<name>/ at a pinned revision. A manifest
+(<output>/sources_manifest.json) records revision, license, intended usage
+and downloaded files. No scope filtering is done here.
 """
 from __future__ import annotations
 
@@ -17,40 +17,40 @@ from pathlib import Path
 
 from huggingface_hub import HfApi, snapshot_download
 
-# usage : rôle envisagé dans BabyCoder ; contamination : risque que les modèles
-# de base l'aient vu (ne jamais utiliser comme test final).
+# usage: intended role in BabyCoder; contamination: risk that base models
+# have seen it (never use as a final test).
 SOURCES = [
-    # --- Problèmes avec tests (SFT / RL) ---
+    # --- Problems with tests (SFT / RL) ---
     dict(repo="google-research-datasets/mbpp", license="cc-by-4.0",
-         usage="sft/rl: génération de fonctions avec asserts", contamination="élevée"),
+         usage="sft/rl: function generation with asserts", contamination="high"),
     dict(repo="evalplus/mbppplus", license="apache-2.0",
-         usage="sft/rl: MBPP avec tests renforcés", contamination="élevée"),
+         usage="sft/rl: MBPP with strengthened tests", contamination="high"),
     dict(repo="openai/openai_humaneval", license="mit",
-         usage="sft/rl: génération de fonctions", contamination="élevée"),
+         usage="sft/rl: function generation", contamination="high"),
     dict(repo="evalplus/humanevalplus", license="apache-2.0",
-         usage="sft/rl: HumanEval avec tests renforcés", contamination="élevée"),
+         usage="sft/rl: HumanEval with strengthened tests", contamination="high"),
     dict(repo="bigcode/self-oss-instruct-sc2-exec-filter-50k", license="odc-by",
-         usage="sft/rl: instructions + fonctions avec tests exécutés", contamination="moyenne"),
+         usage="sft/rl: instructions + functions with executed tests", contamination="medium"),
     dict(repo="nvidia/OpenCodeInstruct", license="cc-by-4.0",
-         usage="sft/rl: instructions + tests unitaires (échantillon de 5 shards sur 50)",
-         contamination="moyenne",
+         usage="sft/rl: instructions + unit tests (sample of 5 shards out of 50)",
+         contamination="medium",
          allow_patterns=["README.md", "data/train-0000[0-4]-of-00050.parquet"]),
-    # --- Prédiction et debugging ---
+    # --- Prediction and debugging ---
     dict(repo="cruxeval-org/cruxeval", license="mit",
-         usage="prédiction de sortie/entrée de fonctions Python", contamination="moyenne"),
+         usage="output/input prediction for Python functions", contamination="medium"),
     dict(repo="bigcode/humanevalpack", license="mit",
-         usage="debugging (HumanEvalFix) ; ne garder que Python",
-         contamination="élevée", allow_patterns=["README.md", "*python*", "*Python*"]),
-    # --- Code / instructions sans tests (CPT, SFT après validation) ---
+         usage="debugging (HumanEvalFix); keep Python only",
+         contamination="high", allow_patterns=["README.md", "*python*", "*Python*"]),
+    # --- Code / instructions without tests (CPT, SFT after validation) ---
     dict(repo="sahil2801/CodeAlpaca-20k", license="cc-by-4.0",
-         usage="sft/cpt: instructions courtes", contamination="moyenne"),
+         usage="sft/cpt: short instructions", contamination="medium"),
     dict(repo="ise-uiuc/Magicoder-OSS-Instruct-75K", license="mit",
-         usage="sft/cpt: instructions multi-langages ; filtrer Python", contamination="moyenne"),
+         usage="sft/cpt: multi-language instructions; filter Python", contamination="medium"),
     dict(repo="OpenCoder-LLM/opc-sft-stage2", license="mit",
-         usage="sft/cpt: instructions éducatives ; filtrer Python", contamination="moyenne"),
-    # --- Langage naturel (replay CPT, niveau 0) ---
+         usage="sft/cpt: educational instructions; filter Python", contamination="medium"),
+    # --- Natural language (CPT replay, level 0) ---
     dict(repo="roneneldan/TinyStories", license="cdla-sharing-1.0",
-         usage="replay langage naturel CPT (fichier de validation seul)",
+         usage="CPT natural-language replay (validation file only)",
          contamination="n/a", allow_patterns=["README.md", "TinyStories-valid.txt"]),
 ]
 
@@ -66,7 +66,7 @@ def sha256(path: Path) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--output", default="datasets/external")
-    parser.add_argument("--only", nargs="*", help="noms de dépôts à télécharger")
+    parser.add_argument("--only", nargs="*", help="repository names to download")
     args = parser.parse_args()
 
     out = Path(args.output)
@@ -94,7 +94,7 @@ def main() -> None:
                       for p in files},
         }
         manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), "utf-8")
-    print(f"Manifeste : {manifest_path}")
+    print(f"Manifest: {manifest_path}")
 
 
 if __name__ == "__main__":

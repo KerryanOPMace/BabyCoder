@@ -1,14 +1,14 @@
-"""Périmètre BabyPython V1 : canonicalisation, contrôle AST, concepts et niveau.
+"""BabyPython V1 scope: canonicalization, AST check, concepts and level.
 
-- canonicalize(code) : ne garde que les fonctions de premier niveau, retire
-  docstrings et annotations de type, et réécrit le code avec ast.unparse
-  (style uniforme, commentaires perdus).
-- check(tree) : liste des violations du périmètre (vide = conforme).
-- concepts(tree) / level(concepts) : concepts détectés et niveau 1–8.
-- structure_hash(tree) : empreinte de l'AST avec identifiants renommés,
-  pour la déduplication.
+- canonicalize(code): keeps only top-level functions, strips docstrings
+  and type annotations, and rewrites the code with ast.unparse
+  (uniform style, comments lost).
+- check(tree): list of scope violations (empty = compliant).
+- concepts(tree) / level(concepts): detected concepts and level 1–8.
+- structure_hash(tree): AST fingerprint with renamed identifiers,
+  for deduplication.
 
-Le filtrage AST n'est pas une sandbox : il réduit ce que le code peut faire.
+AST filtering is not a sandbox: it only restricts what the code can do.
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ PY_BUILTINS = set(dir(builtins))
 NONFINITE = {"inf", "-inf", "+inf", "nan", "infinity", "-infinity"}
 
 
-# ---------------------------------------------------------------- canonicalisation
+# ---------------------------------------------------------------- canonicalization
 
 class _StripAnnotations(ast.NodeTransformer):
     def visit_FunctionDef(self, node):
@@ -77,8 +77,8 @@ class _StripAnnotations(ast.NodeTransformer):
 
 
 def canonicalize(code: str) -> str | None:
-    """Fonctions de premier niveau uniquement, sans docstrings ni annotations.
-    Renvoie None si le code ne parse pas ou ne contient aucune fonction."""
+    """Top-level functions only, without docstrings or annotations.
+    Returns None if the code does not parse or contains no function."""
     try:
         tree = ast.parse(code)
     except (SyntaxError, ValueError, RecursionError):
@@ -103,11 +103,11 @@ def signature(tree: ast.Module, name: str) -> str:
     return f"{name}({ast.unparse(fn.args)})"
 
 
-# ---------------------------------------------------------------- contrôle
+# ---------------------------------------------------------------- check
 
 def check(tree: ast.AST, extra_names: frozenset = frozenset()) -> list[str]:
-    """Violations du périmètre BabyPython V1. `extra_names` : noms appelables
-    supplémentaires (p. ex. fonctions définies ailleurs dans l'exercice)."""
+    """BabyPython V1 scope violations. `extra_names`: additional callable
+    names (e.g. functions defined elsewhere in the exercise)."""
     c, allowed_builtins, methods, *_ = _spec()
     kw_ok = set(c["builtin_keywords"])
     pow_max = c["pow_max_exponent"]
@@ -186,7 +186,7 @@ def check(tree: ast.AST, extra_names: frozenset = frozenset()) -> list[str]:
     return sorted(set(v))
 
 
-# ---------------------------------------------------------------- concepts et niveau
+# ---------------------------------------------------------------- concepts and level
 
 def _is_recursive(tree: ast.Module) -> bool:
     for fn in (n for n in tree.body if isinstance(n, ast.FunctionDef)):
@@ -305,7 +305,7 @@ def topic_of(level: int) -> str:
 
 
 def level(cpts: list[str], n_statements: int) -> int:
-    """Niveau 1–7 du socle, ou 8 si un concept d'extension est présent."""
+    """Core level 1–7, or 8 if an extension concept is present."""
     lv = _concept_levels()
     if any(lv.get(c) == 8 for c in cpts):
         return 8
@@ -323,7 +323,7 @@ def n_statements(tree: ast.AST) -> int:
     return sum(isinstance(n, ast.stmt) and not isinstance(n, ast.FunctionDef) for n in ast.walk(tree))
 
 
-# ---------------------------------------------------------------- empreinte structurelle
+# ---------------------------------------------------------------- structural fingerprint
 
 class _Rename(ast.NodeTransformer):
     def __init__(self):
@@ -349,6 +349,6 @@ class _Rename(ast.NodeTransformer):
 
 
 def structure_hash(code: str) -> str:
-    """Empreinte invariante au renommage des identifiants (constantes conservées)."""
+    """Fingerprint invariant to identifier renaming (constants preserved)."""
     tree = _Rename().visit(ast.parse(code))
     return hashlib.sha1(ast.dump(tree, annotate_fields=False).encode()).hexdigest()[:16]

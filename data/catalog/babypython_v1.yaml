@@ -1,12 +1,12 @@
-# BabyPython V1 : spécification machine-readable du périmètre (BabyCoder.md §1.1–1.2)
+# BabyPython V1: machine-readable scope specification (BabyCoder.md §1.1–1.2)
 version: "1.0.0"
 python_reference: "3.13"
 
 builtins: [abs, all, any, bool, dict, enumerate, float, int, len, list, max, min, print,
            range, reversed, round, set, sorted, str, sum, tuple, zip]
 
-# Méthodes autorisées par type. Le contrôle statique ne connaît pas les types :
-# il accepte un appel de méthode si son nom figure dans au moins une liste.
+# Allowed methods per type. The static check does not know types:
+# it accepts a method call if its name appears in at least one list.
 methods:
   list: [append, extend, insert, pop, remove, count, index, reverse, sort, copy]
   str: [lower, upper, strip, split, join, replace, startswith, endswith, count, find, isdigit, isalpha]
@@ -14,24 +14,24 @@ methods:
   set: [add, discard, union, intersection, difference]
   tuple: [count, index]
 
-# Arguments nommés autorisés pour les fonctions natives et méthodes.
-# `key` n'est accepté que si sa valeur est un nom (jamais une lambda).
+# Keyword arguments allowed for builtins and methods.
+# `key` is only accepted when its value is a name (never a lambda).
 builtin_keywords: [reverse, key, sep, end, start]
 
-# Exposant de ** : constante numérique dont la valeur absolue est <= pow_max_exponent.
+# Exponent of **: numeric constant whose absolute value is <= pow_max_exponent.
 pow_max_exponent: 10
 
-# Limites d'exécution et de taille
+# Execution and size limits
 limits:
-  timeout_seconds: 3.0          # par problème (tous les tests)
+  timeout_seconds: 3.0          # per problem (all tests)
   max_stdout_chars: 2000
-  max_value_repr_chars: 1000    # repr d'un argument ou d'un résultat
+  max_value_repr_chars: 1000    # repr of an argument or a result
   max_code_lines: 60
   max_instruction_chars: 1500
   min_tests: 3
 
-# Niveaux (BabyCoder.md §4.2). Chaque concept détecté a un niveau ; le niveau
-# d'un exemple est le max de ses concepts, promu à 7 en cas de composition.
+# Levels (BabyCoder.md §4.2). Each detected concept has a level; an example's
+# level is the max over its concepts, promoted to 7 for compositions.
 levels:
   1: {topic: basics, concepts: [assign, arithmetic, comparison, conversion, string_literal, print, return]}
   2: {topic: conditions, concepts: [if, elif_else, boolean_ops, conditional_expr]}
@@ -42,9 +42,9 @@ levels:
   7: {topic: composition, concepts: [composition]}
   8: {topic: extension, concepts: [list_comprehension, recursion]}
 
-# Règle de composition (niveau 7) : au moins `min_groups` groupes parmi
-# conditions (2), boucles (3), listes (5), chaînes/dict/set (6), ET au moins
-# un marqueur parmi : boucles imbriquées, tri, fonction auxiliaire, >= min_statements instructions.
+# Composition rule (level 7): at least `min_groups` groups among
+# conditions (2), loops (3), lists (5), strings/dict/set (6), AND at least
+# one marker among: nested loops, sorting, helper function, >= min_statements statements.
 composition:
   min_groups: 3
   min_statements: 12

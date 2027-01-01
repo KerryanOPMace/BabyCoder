@@ -1,10 +1,10 @@
-# Configuration du pipeline de données BabyCoder V1 (BabyCoder.md §4)
+# BabyCoder V1 data pipeline configuration (BabyCoder.md §4)
 version: "1.0.0"
 seed: 42
 external_dir: datasets/external
-interim_dir: datasets/interim/v1      # caches intermédiaires (régénérables)
+interim_dir: datasets/interim/v1      # intermediate caches (regenerable)
 
-# Sources importées, par ordre de priorité pour la déduplication.
+# Imported sources, in priority order for deduplication.
 sources:
   - OpenCoder-LLM/opc-sft-stage2
   - nvidia/OpenCodeInstruct
@@ -16,20 +16,20 @@ sources:
   - ise-uiuc/Magicoder-OSS-Instruct-75K
   - sahil2801/CodeAlpaca-20k
 
-# Seules ces sources peuvent alimenter validation et test (les benchmarks
-# publics connus comme MBPP/HumanEval/CRUXEval sont réservés à l'entraînement).
+# Only these sources may feed validation and test (well-known public
+# benchmarks such as MBPP/HumanEval/CRUXEval are kept for training).
 eval_sources:
   - OpenCoder-LLM/opc-sft-stage2
   - nvidia/OpenCodeInstruct
 
-# Répartition par niveau (1 à 7) des exemples Python de chaque split
+# Level distribution (1 to 7) of the Python examples in each split
 level_distribution: {1: 0.12, 2: 0.13, 3: 0.15, 4: 0.15, 5: 0.17, 6: 0.15, 7: 0.13}
 
 quotas:
   cpt:
     total: 50000
     nl_replay_ratio: 0.10          # TinyStories, niveau 0
-    raw_code_ratio: 0.60           # parmi les lignes Python ; le reste = leçons
+    raw_code_ratio: 0.60           # among Python rows; the rest = lessons
   sft:
     total: 20000
     task_types: {generate_function: 0.55, predict_output: 0.20, complete_code: 0.15, debug_code: 0.10}
@@ -44,14 +44,14 @@ quotas:
     task_types: {generate_function: 0.55, predict_output: 0.20, complete_code: 0.15, debug_code: 0.10}
 
 filters:
-  min_tests: 3                 # tâches exécutables (génération, complétion, debugging)
+  min_tests: 3                 # executable tasks (generation, completion, debugging)
   eval_min_tests: 5            # validation/test
   eval_require_full_mutation_score: true
   max_predict_code_lines: 30
   max_predict_stdout_chars: 200
   mutants_per_problem: 3
   mutant_timeout_seconds: 1.0
-  # Mots qui signalent un énoncé hors périmètre (exceptions, classes, imports...)
+  # Words that flag an out-of-scope instruction (exceptions, classes, imports...)
   instruction_blocklist: [raise, exception, exceptions, error handling, class, classes, import, library,
                           module, lambda, regex, regular expression, generator, yield, decorator,
                           recursion, recursive, file, files, stdin, input(), numpy, pandas, object-oriented,

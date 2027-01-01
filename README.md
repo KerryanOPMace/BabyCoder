@@ -77,8 +77,21 @@ This is the starting point (experiment **B0**): every later gain is measured aga
 
 ### 6. Freeze decisions
 
-All choices (selected checkpoint, hyperparameters, recipe) are made **on validation** and then
-frozen, together with the evaluation protocol: prompts, answer extraction, decoding, seeds.
+During training, many choices are made by looking at validation scores. Before touching the test
+set, all of them are written down and **no longer changed**:
+
+1. **Which checkpoint to keep** — e.g. CPT saved a checkpoint every 1,000 steps and validation
+   peaked at step 3,000: keep step 3,000, not the last one.
+2. **Hyperparameters** — learning rate, batch size, number of epochs, full fine-tuning vs LoRA…
+3. **Recipe** — CPT then SFT, or SFT only? Progressive curriculum or mixed order? RL stage or not?
+4. **Evaluation protocol** — exact prompt format, how the answer is extracted from the model output,
+   decoding settings (greedy or sampling, temperature, max tokens), random seeds. These affect the
+   score, so they must be fixed in advance and identical for every model.
+
+Why: if the test score were used to change anything (another checkpoint, a better prompt), the test
+would become a second validation set and its score would be inflated. Once everything is frozen, the
+test is run once and that number is reported as is. Improving the model afterwards means starting a
+new experiment, ideally with a fresh test set.
 
 ### 7. Final benchmark
 

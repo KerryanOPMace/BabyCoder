@@ -1,12 +1,12 @@
-"""Encodage JSON typé des valeurs Python et comparaison structurée (BabyCoder.md §4.4).
+"""Typed JSON encoding of Python values and structured comparison (BabyCoder.md §4.4).
 
-JSON ne distingue pas liste/tuple/set ni les clés non textuelles. Encodage :
-  int, float fini, str, bool, None, list  -> JSON natif
-  dict à clés str                          -> objet JSON
+JSON does not distinguish list/tuple/set, nor non-string keys. Encoding:
+  int, finite float, str, bool, None, list -> native JSON
+  dict with str keys                       -> JSON object
   tuple                                    -> {"$tuple": [...]}
-  set                                      -> {"$set": [...]}   (trié par repr, ordre non significatif)
-  dict à clés non str                      -> {"$dict": [[k, v], ...]}
-Toute autre valeur (float non fini, objet, générateur...) est refusée.
+  set                                      -> {"$set": [...]}   (sorted by repr, order not significant)
+  dict with non-str keys                   -> {"$dict": [[k, v], ...]}
+Any other value (non-finite float, object, generator...) is rejected.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def encode(v):
         return v
     if isinstance(v, float):
         if not math.isfinite(v):
-            raise UnencodableValue("float non fini")
+            raise UnencodableValue("non-finite float")
         return v
     if isinstance(v, list):
         return [encode(x) for x in v]
@@ -58,8 +58,8 @@ def decode(v):
 
 
 def equal(a, b) -> bool:
-    """Égalité stricte sur les types (bool != int), tolérance pour les flottants,
-    ordre ignoré pour les sets."""
+    """Type-strict equality (bool != int), tolerance for floats,
+    order ignored for sets."""
     if isinstance(a, bool) or isinstance(b, bool):
         return type(a) is type(b) and a == b
     if isinstance(a, float) or isinstance(b, float):

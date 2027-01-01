@@ -1,4 +1,4 @@
-"""Tests unitaires du pipeline de données (CPU, rapides)."""
+"""Unit tests for the data pipeline (CPU, fast)."""
 import ast
 import random
 

@@ -1,16 +1,16 @@
-"""Exécution du code en sous-processus avec limite de temps (BabyCoder.md §4.6).
+"""Code execution in subprocesses with a time limit (BabyCoder.md §4.6).
 
-Pas d'isolation OS : le code doit avoir passé le filtre de périmètre
-(data.scope.check) avant d'arriver ici. Chaque worker est un processus Python
-séparé et réutilisé ; en cas de dépassement du temps, il est tué et relancé.
+No OS-level isolation: code must have passed the scope filter
+(data.scope.check) before reaching this point. Each worker is a separate,
+reused Python process; on timeout it is killed and restarted.
 
-Un job (dict) :
-  program : str            -> exécute le programme, renvoie stdout
-  code    : str            -> définit les fonctions, puis :
-  entry   : str               nom de la fonction testée
-  alias   : str | None        autre nom lié à la même fonction (p. ex. `candidate`)
-  asserts : [str]             asserts d'origine à exécuter (vérification)
-  calls   : [[args, kwargs]]  appels dont on veut le résultat (valeurs encodées)
+A job (dict):
+  program : str            -> runs the program, returns stdout
+  code    : str            -> defines the functions, then:
+  entry   : str               name of the function under test
+  alias   : str | None        other name bound to the same function (e.g. `candidate`)
+  asserts : [str]             original asserts to run (verification)
+  calls   : [[args, kwargs]]  calls whose result we want (encoded values)
 """
 from __future__ import annotations
 
@@ -101,7 +101,7 @@ def _write_frame(stream, obj) -> None:
 
 
 def worker_main() -> None:
-    """Boucle du worker : jobs lus sur stdin, résultats écrits sur stdout (trames pickle)."""
+    """Worker loop: jobs read from stdin, results written to stdout (pickle frames)."""
     sys.setrecursionlimit(500)
     inp, out = sys.stdin.buffer, sys.stdout.buffer
     while True:
@@ -114,7 +114,7 @@ def worker_main() -> None:
             res = {"ok": False, "error": "worker: " + _short_err(e)}
         try:
             _write_frame(out, res)
-        except Exception:  # résultat non sérialisable
+        except Exception:  # unpicklable result
             _write_frame(out, {"ok": False, "error": "worker: unpicklable result"})
 
 
@@ -122,7 +122,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class _Slot:
-    """Un worker : sous-processus léger `python -m data.executor --worker`."""
+    """One worker: a lightweight `python -m data.executor --worker` subprocess."""
 
     def __init__(self, hashseed: int):
         self.hashseed = hashseed
@@ -172,7 +172,7 @@ class _Slot:
 
 
 class Pool:
-    """Pool de workers. `map` conserve l'ordre des jobs."""
+    """Worker pool. `map` preserves job order."""
 
     def __init__(self, workers: int | None = None, hashseed: int = 0, timeout: float = 3.0):
         self.n = workers or max(1, (os.cpu_count() or 2) - 1)
