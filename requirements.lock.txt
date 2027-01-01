@@ -1,4 +1,6 @@
 accelerate==1.16.0
+amd-torch-device-gfx12-0==2.15.0+rocm10.2.0
+amd-torch-device-gfx1201==2.15.0+rocm10.2.0
 annotated-doc==0.0.7
 annotated-types==0.9.0
 anyio==4.17.0
@@ -42,6 +44,11 @@ PyYAML==6.0.5
 referencing==0.37.0
 regex==2026.12.32
 rich==15.0.0
+rocm==10.2.0
+rocm-bootstrap==0.3.0
+rocm-sdk-core==10.2.0
+rocm-sdk-device-gfx1201==10.2.0
+rocm-sdk-libraries==10.2.0
 rpds-py==2026.12.2
 safetensors==0.8.0
 setuptools==84.2.1
@@ -49,7 +56,7 @@ shellingham==1.5.4
 sympy==1.14.0
 tokenizers==0.23.3
 tomlkit==0.15.3
-torch==2.16.0
+torch==2.15.0+rocm10.2.0
 tqdm==4.70.2
 transformers==5.27.1
 truststore==0.10.5

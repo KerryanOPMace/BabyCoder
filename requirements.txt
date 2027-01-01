@@ -7,6 +7,9 @@ jsonschema
 python-dotenv
 pytest
 
-# Training (PyTorch ROCm installed separately, see BabyCoder.md §3)
+# Training. PyTorch ROCm is installed separately (AMD RX 9070 GRE = gfx1201, Windows, Python 3.13):
+#   python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "torch[device-gfx1201]==2.15.0+rocm10.2.0"
+# requirements.lock.txt pins the ROCm wheels; install it with
+#   --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
 transformers
 accelerate
