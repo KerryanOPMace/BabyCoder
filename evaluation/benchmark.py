@@ -39,6 +39,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 
 import torch  # noqa: E402
 from dotenv import load_dotenv  # noqa: E402
+from transformers import StoppingCriteria, StoppingCriteriaList  # noqa: E402
 
 import benchmark_params as P  # noqa: E402  (evaluation/benchmark_params.py)
 from call import load, resolve_model  # noqa: E402  (same loading code as src/call.py)
@@ -54,7 +55,10 @@ TASK_TYPES = ["generate_function", "debug_code", "complete_code", "predict_outpu
 # produced by different versions are never compared by mistake. Increase it whenever that code changes.
 #  1: first version (helper functions cut off, repeated definitions kept)
 #  2: helper functions allowed, stop at a redefinition of the main function, single-line chat answers
-GRADER_VERSION = 2
+#  3: completion mode, single-line answers: the complete_code prompt no longer ends with the indentation
+#     (the model writes it) and generation stops at the first newline *after* some text
+#     (before, a model starting with a newline got an empty answer)
+GRADER_VERSION = 3
 
 
 # --------------------------------------------------------------------------- 2. prompts
@@ -71,13 +75,24 @@ ANSWER_HINTS = {
 # when its answer is over, so we stop it when it starts something else.
 #  - functions: a new top-level line (print, comment, test...) ends the answer. A new `def` does not:
 #    some problems need a helper function, written after the main one;
-#  - missing line / printed output: the answer is a single line.
+#  - missing line / printed output: the answer is a single line (see FirstLineDone below).
 STOP_STRINGS = {
     "generate_function": ["\nclass ", "\nif ", "\nprint", "\n#", "\n```", "\nassert", '\n"""'],
     "debug_code": ["\nclass ", "\nif ", "\nprint", "\n#", "\n```", "\nassert", '\n"""'],
-    "complete_code": ["\n"],
-    "predict_output": ["\n"],
 }
+SINGLE_LINE = ("complete_code", "predict_output")
+
+
+class FirstLineDone(StoppingCriteria):
+    """Stops each sequence at the first newline that follows some text. A plain "\\n" stop string
+    would also stop a model that starts its answer with a newline, leaving an empty answer."""
+
+    def __init__(self, tokenizer, prompt_length: int):
+        self.tokenizer, self.prompt_length = tokenizer, prompt_length
+
+    def __call__(self, input_ids, scores, **kwargs):
+        texts = self.tokenizer.batch_decode(input_ids[:, self.prompt_length:], skip_special_tokens=True)
+        return torch.tensor([bool(re.search(r"\S[^\n]*\n", t)) for t in texts], device=input_ids.device)
 
 
 def as_comment(text: str) -> str:
@@ -111,9 +126,10 @@ def build_prompt(row: dict, tokenizer) -> str:
         return row["program"].rstrip("\n") + "\n\n# Output:\n# "
     head = as_comment(row["instruction"]) + "\n"
     if tt == "complete_code":
-        # The instruction, then the function up to the missing line -> the model writes that line.
-        lines, i, indent = split_context(row)
-        return head + "\n".join(lines[:i]) + "\n" + indent
+        # The instruction, then the function up to the missing line -> the model writes that line,
+        # indentation included (a prompt ending with spaces confuses tokenizers that merge them).
+        lines, i, _ = split_context(row)
+        return head + "\n".join(lines[:i]) + "\n"
     # generate_function / debug_code: the instruction, then the def line -> the model writes the body.
     return head + def_line(row)
 
@@ -121,17 +137,24 @@ def build_prompt(row: dict, tokenizer) -> str:
 # --------------------------------------------------------------------------- 3. generation
 
 @torch.inference_mode()
-def generate_batch(tokenizer, model, prompts: list[str], stop: list[str] | None) -> tuple[list[str], list[bool]]:
+def generate_batch(tokenizer, model, prompts: list[str], stop: list[str] | None,
+                   single_line: bool = False) -> tuple[list[str], list[bool]]:
     """Greedy generation for a batch of prompts. Returns the texts and whether each one hit MAX_NEW_TOKENS."""
     # Chat templates already contain the special start tokens: do not add them a second time.
     enc = tokenizer(prompts, return_tensors="pt", padding=True, add_special_tokens=not P.CHAT).to(model.device)
     extra = {"stop_strings": stop, "tokenizer": tokenizer} if stop else {}
-    out = model.generate(**enc, max_new_tokens=P.MAX_NEW_TOKENS, do_sample=False,
+    if single_line:
+        extra["stopping_criteria"] = StoppingCriteriaList([FirstLineDone(tokenizer, enc["input_ids"].shape[1])])
+    # Short-context models (GPT-2: 1024 positions): prompt + answer must fit in the context window,
+    # so long prompts get a smaller answer budget. No effect on models whose context is long enough.
+    context = getattr(model.config, "max_position_embeddings", None) or 10**9
+    budget = min(P.MAX_NEW_TOKENS, context - enc["input_ids"].shape[1])
+    out = model.generate(**enc, max_new_tokens=budget, do_sample=False,
                          pad_token_id=tokenizer.pad_token_id, **extra)
     new = out[:, enc["input_ids"].shape[1]:]  # drop the prompt part
     texts = [tokenizer.decode(g, skip_special_tokens=True) for g in new]
     # Sequences that finished early are filled with padding; a sequence with no padding used all its tokens.
-    truncated = [int((g != tokenizer.pad_token_id).sum()) >= P.MAX_NEW_TOKENS for g in new]
+    truncated = [int((g != tokenizer.pad_token_id).sum()) >= budget for g in new]
     return texts, truncated
 
 
@@ -154,12 +177,13 @@ def generate_all(tokenizer, model, rows: list[dict]) -> tuple[list[str], list[bo
     done = 0
     for batch in batches:
         tt = rows[batch[0]]["task_type"]
-        stop = None if P.CHAT else list(STOP_STRINGS[tt])
-        if stop and tt in ("generate_function", "debug_code"):
+        stop = None if P.CHAT or tt in SINGLE_LINE else list(STOP_STRINGS[tt])
+        if stop:
             # Also stop when the model starts redefining the main function (see cut_function).
             # These strings are specific enough not to stop the other problems of the batch.
             stop += sorted({"\ndef " + rows[i]["entry_point"] + "(" for i in batch})
-        texts, trunc = generate_batch(tokenizer, model, [prompts[i] for i in batch], stop)
+        texts, trunc = generate_batch(tokenizer, model, [prompts[i] for i in batch], stop,
+                                      single_line=not P.CHAT and tt in SINGLE_LINE)
         for i, text, t in zip(batch, texts, trunc):
             outputs[i], truncated[i] = text, t
         done += len(batch)
@@ -260,7 +284,7 @@ def extract_line(row: dict, output: str) -> str:
 
 def extract_output(output: str) -> str:
     if not P.CHAT:
-        return output.split("\n")[0].rstrip()
+        return next((line.rstrip() for line in output.split("\n") if line.strip()), "")
     blocks = FENCE.findall(output)
     if blocks:
         return blocks[0].strip("\n")
@@ -337,7 +361,7 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     d = 1 + z * z / n
     c = (p + z * z / (2 * n)) / d
     h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
-    return c - h, c + h
+    return max(0.0, c - h), min(1.0, c + h)  # clamp rounding noise (e.g. -0.0 when k = 0)
 
 
 def rate(recs: list[dict]) -> dict:
