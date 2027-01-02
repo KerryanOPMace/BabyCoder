@@ -3,6 +3,7 @@ BabyCoder.md
 
 .venv/
 datasets/*
+models/
 !datasets/README.md
 __pycache__/
 .pytest_cache/
